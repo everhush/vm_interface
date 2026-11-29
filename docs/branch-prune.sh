@@ -20,7 +20,7 @@ archive_ref='refs/heads/archive/pre-consolidation-20261128'
 declare -a refs=() shas=()
 while IFS=$'\t' read -r branch sha decision ancestry; do
   case "$decision" in prune-candidate|qualification|archive-review) ;; *) continue ;; esac
-  [[ "$branch" != main && "$branch" != master && "$branch" != nextjs && "$branch" != prototype-submission ]] || exit 1
+  [[ "$branch" != main && "$branch" != master && "$branch" != nextjs && "$branch" != prototype-submission && "$branch" != mvp-gsoc-2027 ]] || exit 1
   git check-ref-format "refs/heads/$branch" >/dev/null
   actual="$(git ls-remote --heads origin "refs/heads/$branch" | cut -f1)"
   [[ "$actual" == "$sha" ]] || { echo "Missing or changed ref: $branch"; exit 1; }
@@ -33,7 +33,7 @@ while IFS=$'\t' read -r branch sha decision ancestry; do
   printf 'Eligible: %s %s\n' "$branch" "$sha"
 done < docs/branch-cleanup.tsv
 [[ "${#refs[@]}" == 74 ]] || { echo "Expected 74 reviewed secondary refs"; exit 1; }
-expected_refs="$(printf '%s\n' refs/heads/main refs/heads/master refs/heads/nextjs refs/heads/prototype-submission "$archive_ref" "${refs[@]}" | LC_ALL=C sort)"
+expected_refs="$(printf '%s\n' refs/heads/main refs/heads/master refs/heads/nextjs refs/heads/prototype-submission refs/heads/mvp-gsoc-2027 "$archive_ref" "${refs[@]}" | LC_ALL=C sort)"
 actual_refs="$(git ls-remote --heads origin | cut -f2 | LC_ALL=C sort)"
 [[ "$actual_refs" == "$expected_refs" ]] || { echo "Remote branch inventory changed"; exit 1; }
 [[ "$mode" == --apply ]] || { echo "Dry run only. No refs deleted."; exit 0; }
@@ -49,12 +49,12 @@ backup="$(mktemp -d "$HOME/vm-interface-before-prune.XXXXXXXX")"
 git bundle create "$backup/repository.bundle" --all
 git bundle verify "$backup/repository.bundle"
 git clone --mirror "$backup/repository.bundle" "$backup/restore.git"
-for sha in "${shas[@]}" "$archive" "$main_sha" "$(git rev-parse refs/remotes/origin/master)" "$(git rev-parse refs/remotes/origin/nextjs)" "$(git rev-parse refs/remotes/origin/prototype-submission)"; do
+for sha in "${shas[@]}" "$archive" "$main_sha" "$(git rev-parse refs/remotes/origin/master)" "$(git rev-parse refs/remotes/origin/nextjs)" "$(git rev-parse refs/remotes/origin/prototype-submission)" "$(git rev-parse refs/remotes/origin/mvp-gsoc-2027)"; do
   git -C "$backup/restore.git" cat-file -e "$sha^{commit}"
 done
 git -C "$backup/restore.git" fsck --connectivity-only
 printf 'Verified private backup: %s\n' "$backup/repository.bundle"
-# Keep the archive reachable as a tag, so only master and the two explicitly retained work branches remain.
+# Keep the archive reachable as a tag, so only master and the explicitly retained work branches remain.
 tag='archive-pre-consolidation-20261128'
 if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
   [[ "$(git ls-remote --tags origin "refs/tags/$tag" | cut -f1)" == "$archive" ]] || { echo "Archive tag conflict"; exit 1; }
@@ -62,7 +62,7 @@ else
   git push origin "$archive:refs/tags/$tag"
 fi
 [[ "$(git ls-remote --tags origin "refs/tags/$tag" | cut -f1)" == "$archive" ]] || exit 1
-# Atomic, exact-head leased deletions. Master and both retained work branches are not modified.
+# Atomic, exact-head leased deletions. Master and all retained work branches are not modified.
 declare -a leases=() deletes=()
 for i in "${!refs[@]}"; do
   leases+=("--force-with-lease=${refs[i]}:${shas[i]}")
@@ -75,6 +75,6 @@ deletes+=(":refs/heads/main")
 git push --atomic "${leases[@]}" origin "${deletes[@]}"
 git fetch origin --prune
 remaining="$(git ls-remote --heads origin | cut -f2 | LC_ALL=C sort)"
-[[ "$remaining" == "$(printf '%s\n' refs/heads/master refs/heads/nextjs refs/heads/prototype-submission | LC_ALL=C sort)" ]] || { echo "Unexpected remaining branch inventory; inspect manually"; exit 1; }
+[[ "$remaining" == "$(printf '%s\n' refs/heads/master refs/heads/nextjs refs/heads/prototype-submission refs/heads/mvp-gsoc-2027 | LC_ALL=C sort)" ]] || { echo "Unexpected remaining branch inventory; inspect manually"; exit 1; }
 git ls-remote --heads origin
 echo "Pruning completed. Retain the private backup."
