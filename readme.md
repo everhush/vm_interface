@@ -155,3 +155,7 @@ Exact source: `34652dc2fffd585e8e95aac1a2df63b3552da8f8`. See the [migration rec
 ## License and security
 
 Copyright 2026 Rituraj Basak. Source code is available under the [Apache License 2.0](LICENSE); see [NOTICE](NOTICE) and [third-party licensing](THIRD_PARTY.md). Guest images, dependencies and external artifacts retain their respective terms; this license is not permission to redistribute those images. For vulnerabilities or sensitive findings see [SECURITY.md](SECURITY.md), not a public issue. The npm package is private; no npm publication or production deployment is implied.
+
+## GSoC 2027 MVP submissions
+
+Submit a pull request to the [`mvp-gsoc-2027` branch](https://github.com/everhush/vm_interface/tree/mvp-gsoc-2027/MVP), placing independent work under `MVP/<GitHub username>/`. Include source, reproducible run/test instructions, a showcase video link and a live demo URL where applicable. Follow the [official rules](https://discord.com/channels/1576086775686893618/1576086775686893620) and the [project-specific evaluation](https://everhush.vercel.app/ideas/gsoc/2027). Do not submit MVPs against the default development branch.
