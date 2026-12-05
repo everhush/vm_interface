@@ -99,11 +99,16 @@ jobs:
             require(parts.every(p=>p && !['.','..'].includes(p) && p.toLowerCase()!=='.git' && !/[ .]$/.test(p) && !/[\u0000-\u001f\u007f\\:*?"<>|]/u.test(p)),'Unsafe path');
             return parts;
           }
-          // Conservative Unicode case folding includes multi-character equivalences;
-          // reject non-ASCII path names rather than weakening the collision boundary.
+          // Default full Unicode case fold: special mappings from Unicode 15.1
+          // that differ from per-code-point lowercase, with Cherokee folding to uppercase.
+          // Retains the previous case-fold collision rule without excluding Unicode filenames.
+          const CASE_FOLD_EXCEPTIONS = new Map(Object.entries({"µ":"μ","ß":"ss","ŉ":"ʼn","ſ":"s","ǰ":"ǰ","ͅ":"ι","ΐ":"ΐ","ΰ":"ΰ","ς":"σ","ϐ":"β","ϑ":"θ","ϕ":"φ","ϖ":"π","ϰ":"κ","ϱ":"ρ","ϵ":"ε","և":"եւ","ᲀ":"в","ᲁ":"д","ᲂ":"о","ᲃ":"с","ᲄ":"т","ᲅ":"т","ᲆ":"ъ","ᲇ":"ѣ","ᲈ":"ꙋ","ẖ":"ẖ","ẗ":"ẗ","ẘ":"ẘ","ẙ":"ẙ","ẚ":"aʾ","ẛ":"ṡ","ẞ":"ss","ὐ":"ὐ","ὒ":"ὒ","ὔ":"ὔ","ὖ":"ὖ","ᾀ":"ἀι","ᾁ":"ἁι","ᾂ":"ἂι","ᾃ":"ἃι","ᾄ":"ἄι","ᾅ":"ἅι","ᾆ":"ἆι","ᾇ":"ἇι","ᾈ":"ἀι","ᾉ":"ἁι","ᾊ":"ἂι","ᾋ":"ἃι","ᾌ":"ἄι","ᾍ":"ἅι","ᾎ":"ἆι","ᾏ":"ἇι","ᾐ":"ἠι","ᾑ":"ἡι","ᾒ":"ἢι","ᾓ":"ἣι","ᾔ":"ἤι","ᾕ":"ἥι","ᾖ":"ἦι","ᾗ":"ἧι","ᾘ":"ἠι","ᾙ":"ἡι","ᾚ":"ἢι","ᾛ":"ἣι","ᾜ":"ἤι","ᾝ":"ἥι","ᾞ":"ἦι","ᾟ":"ἧι","ᾠ":"ὠι","ᾡ":"ὡι","ᾢ":"ὢι","ᾣ":"ὣι","ᾤ":"ὤι","ᾥ":"ὥι","ᾦ":"ὦι","ᾧ":"ὧι","ᾨ":"ὠι","ᾩ":"ὡι","ᾪ":"ὢι","ᾫ":"ὣι","ᾬ":"ὤι","ᾭ":"ὥι","ᾮ":"ὦι","ᾯ":"ὧι","ᾲ":"ὰι","ᾳ":"αι","ᾴ":"άι","ᾶ":"ᾶ","ᾷ":"ᾶι","ᾼ":"αι","ι":"ι","ῂ":"ὴι","ῃ":"ηι","ῄ":"ήι","ῆ":"ῆ","ῇ":"ῆι","ῌ":"ηι","ῒ":"ῒ","ΐ":"ΐ","ῖ":"ῖ","ῗ":"ῗ","ῢ":"ῢ","ΰ":"ΰ","ῤ":"ῤ","ῦ":"ῦ","ῧ":"ῧ","ῲ":"ὼι","ῳ":"ωι","ῴ":"ώι","ῶ":"ῶ","ῷ":"ῶι","ῼ":"ωι","ﬀ":"ff","ﬁ":"fi","ﬂ":"fl","ﬃ":"ffi","ﬄ":"ffl","ﬅ":"st","ﬆ":"st","ﬓ":"մն","ﬔ":"մե","ﬕ":"մի","ﬖ":"վն","ﬗ":"մխ"}));
           function foldedPath(path) {
-            require(/^[\x20-\x7e]+$/.test(path),'Non-ASCII path requires reviewed submission');
-            return path.toLowerCase();
+            return Array.from(path,ch=>{
+              const cp=ch.codePointAt(0);
+              if((cp>=0x13a0&&cp<=0x13f5)||(cp>=0x13f8&&cp<=0x13fd)||(cp>=0xab70&&cp<=0xabbf)) return ch.toUpperCase();
+              return CASE_FOLD_EXCEPTIONS.get(ch)??ch.toLowerCase();
+            }).join('');
           }
           async function tree(commit) {
             const c=await api('git/commits/'+oid(commit));
@@ -230,6 +235,10 @@ jobs:
           }
           async function regressionChecks() {
             const prefix='PROTOTYPE/imxade/',blob=['blob','100644','a'.repeat(40),1];
+            assert.equal(foldedPath('Straße'),foldedPath('STRASSE'));
+            assert.equal(foldedPath('Σςσ'),'σσσ');
+            assert.equal(foldedPath('Ꭰ'),foldedPath('ꭰ'));
+            assert.equal(foldedPath('বাংলা'),'বাংলা');
             const rejected=fn=>assert.throws(fn,Reject);
             const rejectedAsync=fn=>assert.rejects(fn,Reject);
             assert(full(BASE,'prototype-gsoc-2030'));assert(full(BASE,'prototype-sandbox'));
