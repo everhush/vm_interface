@@ -4,6 +4,8 @@ VM Interface is an open source virtualization service for persistent virtual mac
 
 [Documentation](docs/README.md) · [API guide](docs/api.md) · [Validation results](docs/validation.md) · [Contributing](CONTRIBUTING.md)
 
+**Source history:** The [provenance record](docs/provenance.md) identifies and corrects inconsistent timestamps on the original imports; do not interpret them as evidence of development in 2025.
+
 ## What you can do
 
 - Create and manage isolated virtual computers with persistent storage.

@@ -8,6 +8,7 @@ Start with the [project README](../readme.md). VM Interface is an Apache-2.0 eva
 | Evaluate a dedicated managed Kubernetes cluster | [Managed Kubernetes deployment](managed-kubernetes.md) |
 | Understand schema initialization and upgrade limitations | [Database schema and upgrades](database-schema.md) |
 | Maintain branches and public source | [Repository maintenance](repository-maintenance.md), [branch inventory](branch-cleanup.tsv) |
+| Review imported source chronology | [Source provenance and chronology correction](provenance.md) |
 | Try the API and build a client | [API guide and lifecycle walkthrough](api.md) |
 | Export a stopped VM's disk or exchange bundle | [Disk export](disk-export.md) |
 | Reproduce the evaluation safely on real hardware | [Device validation](device-validation.md) |
