@@ -4,10 +4,12 @@ on:
   # Match existing prototype-* branches during API reconciliation, regardless of year.
   # Production activation requires externally enforced branch rules and integration isolation.
   # A rename or deletion is accepted only inside the authenticated author's folder.
-  # A draft becoming ready is picked up on the next reconciliation.
+  # A draft becoming ready is picked up on PR comment events, manual dispatch, or scheduled reconciliation.
   # Run only trusted default-branch workflow code. Do not opt out of the
   # public-repository pull_request_target event security policy.
   workflow_dispatch:
+  issue_comment:
+    types: [created, edited]
   schedule:
     - cron: '*/10 * * * *'
   push:
@@ -23,7 +25,9 @@ concurrency:
 jobs:
   gate:
     # Enabled by default; execute only from the trusted default branch.
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: >-
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (github.event_name != 'issue_comment' || github.event.issue.pull_request != null)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -46,7 +50,8 @@ jobs:
           const BASE = /^prototype-[A-Za-z0-9][A-Za-z0-9._-]*$/;
           const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
           const SHA = /^[0-9a-f]{40}$/;
-          const MAX_FILES=500, MAX_BLOB=5*1024*1024, MAX_TOTAL=50*1024*1024;
+          // Showcase videos up to 25 MiB are allowed within the 50 MiB total submission cap.
+          const MAX_FILES=500, MAX_BLOB=25*1024*1024, MAX_TOTAL=50*1024*1024;
           class Reject extends Error {}
           function require(ok,reason) { if(!ok) throw new Reject(reason); }
           function full(pattern,value) {
@@ -242,6 +247,7 @@ jobs:
             const rejected=fn=>assert.throws(fn,Reject);
             const rejectedAsync=fn=>assert.rejects(fn,Reject);
             assert(full(BASE,'prototype-gsoc-2030'));assert(full(BASE,'prototype-sandbox'));
+            assert(MAX_FILES===500&&MAX_BLOB===25*1024*1024&&MAX_TOTAL===50*1024*1024);
             isolatedBase(new Map([['README.md',blob],['PROTOTYPE/[username]/.gitkeep',blob]]));
             rejected(()=>isolatedBase(new Map([['README.md',blob]])));
             rejected(()=>isolatedBase(new Map([['README.md',blob],['PROTOTYPE/[username]/.gitkeep',blob],['.github/workflows/ci.yml',blob]])));
@@ -274,7 +280,8 @@ jobs:
           await regressionChecks();
           defaultBranch=(await api()).default_branch;
           require(process.env.GITHUB_REF==='refs/heads/'+defaultBranch,'Untrusted workflow ref');
-          for(const p of await pages('pulls?state=open',500)) {
+          // Process oldest-submitted prototype PRs first for FIFO fairness.
+          for(const p of await pages('pulls?state=open&sort=created&direction=asc',500)) {
             if(full(BASE,p.base.ref)) await processPR(Number(p.number));
           }
           JS
