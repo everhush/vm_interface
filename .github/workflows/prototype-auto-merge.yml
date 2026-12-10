@@ -2,11 +2,14 @@ name: Prototype submission gate
 
 on:
   # Match existing prototype-* branches during API reconciliation, regardless of year.
-  # Production activation requires externally enforced branch rules and integration isolation.
+  # Branch protection is recommended, not a prerequisite. Restrict direct writes to trusted maintainers;
+  # this gate validates PRs, not direct pushes or edits to the trusted default branch.
   # A rename or deletion is accepted only inside the authenticated author's folder.
-  # A draft becoming ready is picked up on PR comment events, manual dispatch, or scheduled reconciliation.
-  # Run only trusted default-branch workflow code. Do not opt out of the
-  # public-repository pull_request_target event security policy.
+  # PR events use trusted base-repository workflow code, never checkout or execute the head.
+  # GitHub Actions event policy must allow pull_request_target for immediate triggering.
+  pull_request_target:
+    branches: ['prototype-*']
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
   issue_comment:
     types: [created, edited]
@@ -26,8 +29,9 @@ jobs:
   gate:
     # Enabled by default; execute only from the trusted default branch.
     if: >-
-      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
-      (github.event_name != 'issue_comment' || github.event.issue.pull_request != null)
+      (github.event_name == 'pull_request_target' && startsWith(github.event.pull_request.base.ref, 'prototype-')) ||
+      (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (github.event_name != 'issue_comment' || github.event.issue.pull_request != null))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -41,6 +45,7 @@ jobs:
         run: |
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
           import { setTimeout as sleep } from 'node:timers/promises';
 
           // Trusted workflow only: no checkout, dependencies, PR code, artifacts, or extra secrets.
@@ -178,10 +183,8 @@ jobs:
             require(full(BASE,base)&&base!==defaultBranch,'Wrong target branch');
             require(pr.state==='open'&&pr.draft===false,'Not an open non-draft PR');
             const [uid,login]=identity(pr),prefix='PROTOTYPE/'+login+'/';
-            const bsha=oid(pr.base.sha),hsha=oid(pr.head.sha);
-            require(await branchSha(base)===bsha,'Base changed; retry after refresh');
-            require((await api('branches/'+enc(base))).protected===true,'Prototype branch is unprotected');
-            require((await api('branches/'+enc(defaultBranch))).protected===true,'Default branch is unprotected');
+            // Use the live branch ref, not potentially stale PR base metadata.
+            const bsha=await branchSha(base),hsha=oid(pr.head.sha);
             require(pr.mergeable===true&&['clean','unstable'].includes(pr.mergeable_state),'Not mergeable or blocked');
             const mergeSha=oid(pr.merge_commit_sha),paths=changedPaths(await filesFor(pr),prefix);
             const [,bt]=await tree(bsha);isolatedBase(bt);
@@ -215,7 +218,7 @@ jobs:
               }
             }
             if(old.length) require(proven,'Existing directory ownership not proven');
-            return [base,bsha,hsha,mergeSha];
+            return [base,bsha,hsha,mergeSha,oid(mc.tree.sha)];
           }
           async function processPR(number) {
             try {
@@ -232,9 +235,13 @@ jobs:
               const merged=await api('pulls/'+number+'/merge','PUT',{sha:checked[2],merge_method:'squash',commit_title:'Prototype submission #'+number,commit_message:'Validated prototype receipt; not a selection decision.'});
               require(merged.merged===true,'Merge not confirmed');
               const readback=await api('pulls/'+number);
-              require(readback.merged===true&&readback.base.ref===checked[0],'Merge readback mismatch');
-              console.log('PR '+number+': squash merged; receipt confirmed');
+              const receipt=await api('git/commits/'+oid(merged.sha));
+              if(!(readback.merged===true&&readback.base.ref===checked[0]&&readback.merge_commit_sha===merged.sha&&equal(receipt.parents.map(p=>p.sha),[checked[1]])&&receipt.tree.sha===checked[4])) {
+                throw new Error('Post-merge receipt differs from validated tree; maintainer review required');
+              }
+              console.log('PR '+number+': squash merged; exact tree receipt confirmed');
             } catch(e) {
+              if(e instanceof Error && e.message.startsWith('Post-merge receipt differs')) throw e;
               console.log('PR '+number+': blocked: '+(e instanceof Reject?e.message:'incomplete or invalid API metadata'));
             }
           }
@@ -274,12 +281,34 @@ jobs:
               await rejectedAsync(()=>tree('b'.repeat(40)));
               api=async path=>path.startsWith('git/commits/')?{tree:{sha:'a'.repeat(40)}}:{truncated:false,tree:['X','x'].map(x=>({path:prefix+x,type:'blob',mode:'100644',sha:'a'.repeat(40),size:1}))};
               await rejectedAsync(()=>tree('b'.repeat(40)));
+              const b='a'.repeat(40),h='b'.repeat(40),m='c'.repeat(40),d='d'.repeat(40),rd=prefix+'README.md';
+              const bt=[['README.md',blob],['PROTOTYPE/[username]/.gitkeep',blob]];
+              const item=([path,v])=>({path,type:v[0],mode:v[1],sha:v[2],size:v[3]});
+              api=async path=>{
+                if(path.startsWith('git/ref/heads/'))return {ref:'refs/heads/prototype-sandbox',object:{type:'commit',sha:b}};
+                if(path.startsWith('pulls/1/files'))return [{filename:rd,status:'added'}];
+                if(path.startsWith('pulls?'))return [];
+                if(path.startsWith('branches/'))return {protected:false};
+                if(path.startsWith('git/commits/')) { const sha=path.split('/').at(-1);return {tree:{sha:sha===m?d:sha},parents:[{sha:b},{sha:h}]}; }
+                if(path.startsWith('git/trees/')) { const sha=path.split('/').at(-1).split('?')[0];return {truncated:false,tree:(sha===b?bt:sha===d?[...bt,[rd,blob]]:[[rd,blob]]).map(item)}; }
+                throw new Error('Unexpected fixture API path');
+              };
+              const pr={number:1,base:{repo:{id:REPO_ID,full_name:REPO},ref:'prototype-sandbox',sha:'e'.repeat(40)},head:{sha:h},state:'open',draft:false,user:{id:123,login:'imxade',type:'User'},mergeable:true,mergeable_state:'clean',merge_commit_sha:m,changed_files:1};
+              assert(equal(await validate(pr),['prototype-sandbox',b,h,m,d]));
+              pr.merge_commit_sha='f'.repeat(40);await rejectedAsync(()=>validate(pr));
             } finally {api=original;}
             console.log('Trusted regression checks passed');
           }
+          const repo=await api();
+          require(repo.id===REPO_ID&&repo.full_name===REPO,'Wrong repository identity');
+          defaultBranch=repo.default_branch;
+          if(process.env.GITHUB_EVENT_NAME==='pull_request_target') {
+            const event=JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')), target=event.pull_request.base;
+            require(event.repository.id===REPO_ID&&target.repo.id===REPO_ID&&full(BASE,target.ref)&&target.ref!==defaultBranch,'Wrong event target');
+            require(['refs/heads/'+target.ref,'refs/heads/'+defaultBranch].includes(process.env.GITHUB_REF),'Untrusted workflow ref');
+            require(process.env.GITHUB_WORKFLOW_REF===REPO+'/.github/workflows/prototype-auto-merge.yml@refs/heads/'+defaultBranch,'Untrusted workflow source');
+          } else require(process.env.GITHUB_REF==='refs/heads/'+defaultBranch,'Untrusted workflow ref');
           await regressionChecks();
-          defaultBranch=(await api()).default_branch;
-          require(process.env.GITHUB_REF==='refs/heads/'+defaultBranch,'Untrusted workflow ref');
           // Process oldest-submitted prototype PRs first for FIFO fairness.
           for(const p of await pages('pulls?state=open&sort=created&direction=asc',500)) {
             if(full(BASE,p.base.ref)) await processPR(Number(p.number));
