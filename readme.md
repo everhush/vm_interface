@@ -1,10 +1,10 @@
-# VM Interface: Create and operate virtual computers through APIs
+# VM Interface: Virtual machine provisioning and remote control API
 
-VM Interface is an open source virtualization service for persistent virtual machines on Kubernetes. It gives developers, testers and automation systems one documented interface for creating computers, managing disks, viewing displays, sending input and exchanging files.
+VM Interface is an API-first virtualization platform for creating and operating persistent virtual machines on Kubernetes. Developers, testing teams and automation systems can provision remote computers, manage disks, view displays, send keyboard and pointer input and exchange files through a common API. It provides the virtual computers and their management interfaces, while clients decide how to use them.
 
 [Documentation](docs/README.md) · [API guide](docs/api.md) · [Validation results](docs/validation.md) · [Contributing](CONTRIBUTING.md)
 
-**Source history:** The [provenance record](docs/provenance.md) identifies and corrects inconsistent timestamps on the original imports; do not interpret them as evidence of development in 2025.
+**Source history:** The [provenance record](docs/provenance.md) identifies and corrects inconsistent timestamps on the original imports. Do not interpret them as evidence of development in 2025.
 
 ## What you can do
 
@@ -13,6 +13,14 @@ VM Interface is an open source virtualization service for persistent virtual mac
 - Transfer real files, capture screenshots and retrieve consented recordings.
 - Run application testing and authorized automation through the same APIs.
 - Connect to guest services through scoped, expiring private tunnels.
+
+## Use cases
+
+- Application testing and reproducible test environments with persistent state and recordings.
+- Remote computer access and shared observation with authorized human or automation control.
+- Backend infrastructure for computer-use agents, automated software workflows and private guest services.
+
+These are examples of the platform's building blocks, not complete hosted products.
 
 ## Current status
 
