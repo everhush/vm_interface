@@ -1,5 +1,6 @@
 import { test } from "vite-plus/test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { migrationViolations } from "../scripts/check-source-migration.ts";
 test("reject tracked legacy scripts and build configs", () => {
   for (const path of [
@@ -106,4 +107,12 @@ test("reject redundant standalone tool configuration and executable paths", () =
     ),
     [],
   );
+});
+
+test("permit only the exact audited organization submission gate", () => {
+  const path = ".github/workflows/prototype-auto-merge.yml";
+  const workflow = readFileSync(new URL("../" + path, import.meta.url), "utf8");
+  assert.deepEqual(migrationViolations(path, workflow), []);
+  assert(migrationViolations(path, workflow + "\n# changed\n").length);
+  assert(migrationViolations(".github/workflows/other.yml", workflow).length);
 });

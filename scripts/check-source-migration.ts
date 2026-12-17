@@ -1,6 +1,7 @@
 /** Fail closed on repository-owned legacy tooling; external OCI registry names are not CLIs. */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { isMain } from "./tooling.ts";
 export function migrationViolations(path: string, content: string) {
@@ -75,7 +76,18 @@ export function migrationViolations(path: string, content: string) {
     ],
     [/\b(?:scripts|showcases)\/[^\s"'\x60]+\.py\b/i, "legacy script reference"],
   ];
-  for (const [pattern, reason] of checks) if (pattern.test(content)) errors.push(reason);
+  // The organization-wide submission gate is independent of the VM toolchain.
+  // Only its exact reviewed SHA-256 content (shared with everhush/test_devops) is
+  // allowed to invoke the interpreter. A changed workflow must be reviewed again.
+  const isSharedGate =
+    path === ".github/workflows/prototype-auto-merge.yml" &&
+    createHash("sha256").update(content, "utf8").digest("hex") ===
+      "5d942bc831e64d9ec2b7b831c6e7a5118e80d1e0f8e36f6ab5ba8300b6b35257";
+  for (const [pattern, reason] of checks) {
+    if (!pattern.test(content)) continue;
+    if (isSharedGate && reason === "shell interpreter command") continue;
+    errors.push(reason);
+  }
   return errors;
 }
 if (isMain(import.meta.url)) {
