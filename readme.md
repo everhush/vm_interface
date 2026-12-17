@@ -39,9 +39,3 @@ The service uses KubeVirt for VM lifecycle, QEMU/KVM for guest execution and Pos
 ## License and security
 
 [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) and [third-party licensing](THIRD_PARTY.md). Guest images and external artifacts retain their own license terms. Report vulnerabilities using [SECURITY.md](SECURITY.md).
-
-## GSoC 2027 prototype submissions
-
-Submit a pull request to the [`prototype-gsoc-2027` branch](https://github.com/everhush/vm_interface/tree/prototype-gsoc-2027/PROTOTYPE), placing independent work under `PROTOTYPE/<GitHub username>/`. Submit one consolidated prototype covering the project scope. Start its PR title with `[PROTOTYPE]` (e.g. `[PROTOTYPE] your-github-username`). Include source, reproducible run/test instructions, a showcase video link and a live demo URL where applicable. Follow the [official rules](https://discord.com/channels/1576086775686893618/1576086775686893620) and the [project-specific evaluation](https://discord.com/channels/1576086775686893618/1576595608565850123). Do not submit prototypes against the default development branch.
-
-Automated submission validation limits: at most 500 changed files, 25 MiB per file (including showcase videos), and 50 MiB total per submission directory. Validation runs via PR comments (`issue_comment`), manual dispatch, and scheduled fallback reconciliation.
