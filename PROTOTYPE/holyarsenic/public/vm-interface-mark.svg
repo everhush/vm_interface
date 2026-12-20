@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <style>
+    svg { color: #111; }
+    @media (prefers-color-scheme: dark) { svg { color: #fff; } }
+  </style>
+  <path
+    d="M11 48l37 21 37-21v11a4 4 0 0 1-2 3.5L52 80a8 8 0 0 1-8 0L13 62.5a4 4 0 0 1-2-3.5Z"
+    fill="currentColor"
+    opacity=".62"
+  />
+  <path
+    d="M48 69l37-21v11a4 4 0 0 1-2 3.5L52 80a8 8 0 0 1-4 1.1Z"
+    fill="currentColor"
+    opacity=".35"
+  />
+  <path
+    d="M44 13.3a8 8 0 0 1 8 0l31 17.8a4 4 0 0 1 0 6.9L52 55.8a8 8 0 0 1-8 0L13 38a4 4 0 0 1 0-6.9ZM48 26.4 34.2 34.6 48 42.7l13.8-8.1Z"
+    fill="currentColor"
+    fill-rule="evenodd"
+  />
+</svg>
