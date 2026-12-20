@@ -2,7 +2,7 @@
 
 VM Interface is an API-first virtualization platform for creating and operating persistent virtual machines on Kubernetes. Developers, testing teams and automation systems can provision remote computers, manage disks, view displays, send keyboard and pointer input and exchange files through a common API. It provides the virtual computers and their management interfaces, while clients decide how to use them.
 
-[Documentation](docs/README.md) · [API guide](docs/api.md) · [Validation results](docs/validation.md) · [Contributing](CONTRIBUTING.md)
+[Documentation](docs/README.md) · [API guide](docs/api.md) · [Validation results](docs/validation.md) · [Contributing](CONTRIBUTING.md) · [AI usage policy](https://everhush.org/ai-policy)
 
 **Source history:** The [provenance record](docs/provenance.md) identifies and corrects inconsistent timestamps on the original imports. Do not interpret them as evidence of development in 2025.
 
