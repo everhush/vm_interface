@@ -7,6 +7,19 @@ import {
   revokeKey,
   rotateKey,
 } from "../../../../src/account-keys";
+import {
+  registerSchema,
+  loginSchema,
+  registerUser,
+  loginUser,
+  lookupSession,
+  revokeSession,
+  listUserWorkspaces,
+  createOAuthState,
+  oauthCookieValue,
+  verifyOAuthState,
+  oauthLoginOrRegister,
+} from "../../../../src/workspaces";
 import { schema, vmManifest } from "../../../../src/spec";
 import { parseComputerRequest, advancedSchema } from "../../../../src/advanced-spec";
 import { catalog } from "../../../../src/catalog";
@@ -240,12 +253,227 @@ async function handleCore(req: Request, context: { audit?: AuditContext }) {
         202,
       );
     }
-    const identity = await authenticate(authorization);
+    if (p[0] === "auth") {
+      if (m === "GET" && p.length === 2 && p[1] === "providers") {
+        return json({
+          google: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
+          github: Boolean(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET),
+        });
+      }
+      if (m === "GET" && p.length === 3 && p[1] === "oauth" && (p[2] === "google" || p[2] === "github")) {
+        const provider = p[2];
+        const base = (process.env.OAUTH_REDIRECT_BASE || "http://localhost:5173").replace(/\/$/, "");
+        const redirectUri = `${base}/api/v1/auth/oauth/${provider}/callback`;
+        const state = createOAuthState();
+        const clientId =
+          provider === "google" ? process.env.GOOGLE_CLIENT_ID : process.env.GITHUB_CLIENT_ID;
+        const clientSecret =
+          provider === "google"
+            ? process.env.GOOGLE_CLIENT_SECRET
+            : process.env.GITHUB_CLIENT_SECRET;
+        if (!clientId || !clientSecret) {
+          throw new ApiError(400, `${provider} OAuth is not configured in .env`);
+        }
+        const target =
+          provider === "google"
+            ? "https://accounts.google.com/o/oauth2/v2/auth?" +
+              new URLSearchParams({
+                client_id: clientId,
+                redirect_uri: redirectUri,
+                response_type: "code",
+                scope: "openid email profile",
+                state,
+                prompt: "select_account",
+              }).toString()
+            : "https://github.com/login/oauth/authorize?" +
+              new URLSearchParams({
+                client_id: clientId,
+                redirect_uri: redirectUri,
+                scope: "read:user user:email",
+                state,
+              }).toString();
+        return new Response(null, {
+          status: 302,
+          headers: {
+            location: target,
+            "set-cookie": `vm_oauth_state=${state}; HttpOnly; SameSite=Lax; Path=/api/v1/auth/oauth; Max-Age=600`,
+            "cache-control": "no-store",
+          },
+        });
+      }
+      if (
+        m === "GET" &&
+        p.length === 4 &&
+        p[1] === "oauth" &&
+        (p[2] === "google" || p[2] === "github") &&
+        p[3] === "callback"
+      ) {
+        const provider = p[2];
+        const base = (process.env.OAUTH_REDIRECT_BASE || "http://localhost:5173").replace(/\/$/, "");
+        const url = new URL(req.url);
+        const code = url.searchParams.get("code");
+        const state = url.searchParams.get("state");
+        const expected = oauthCookieValue(req, "vm_oauth_state");
+        if (!code || !verifyOAuthState(state, expected)) {
+          return new Response(null, {
+            status: 302,
+            headers: { location: `${base}/?auth_error=invalid_state` },
+          });
+        }
+        const redirectUri = `${base}/api/v1/auth/oauth/${provider}/callback`;
+        let email = "";
+        let displayName = "";
+        if (provider === "google") {
+          const clientId = process.env.GOOGLE_CLIENT_ID ?? "";
+          const clientSecret = process.env.GOOGLE_CLIENT_SECRET ?? "";
+          const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+            method: "POST",
+            headers: { "content-type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({
+              code,
+              client_id: clientId,
+              client_secret: clientSecret,
+              redirect_uri: redirectUri,
+              grant_type: "authorization_code",
+            }),
+          });
+          if (!tokenRes.ok) throw new ApiError(502, "Google token exchange failed");
+          const tokenData = (await tokenRes.json()) as { access_token?: string };
+          if (!tokenData.access_token) throw new ApiError(502, "Google access token missing");
+          const userRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+            headers: { authorization: `Bearer ${tokenData.access_token}` },
+          });
+          if (!userRes.ok) throw new ApiError(502, "Google userinfo lookup failed");
+          const profile = (await userRes.json()) as {
+            email?: string;
+            email_verified?: boolean;
+            name?: string;
+          };
+          if (!profile.email || profile.email_verified !== true) {
+            throw new ApiError(403, "Verified Google email required");
+          }
+          email = profile.email;
+          displayName = profile.name ?? "";
+        } else {
+          const clientId = process.env.GITHUB_CLIENT_ID ?? "";
+          const clientSecret = process.env.GITHUB_CLIENT_SECRET ?? "";
+          const tokenRes = await fetch("https://github.com/login/oauth/access_token", {
+            method: "POST",
+            headers: {
+              accept: "application/json",
+              "content-type": "application/x-www-form-urlencoded",
+            },
+            body: new URLSearchParams({
+              code,
+              client_id: clientId,
+              client_secret: clientSecret,
+              redirect_uri: redirectUri,
+            }),
+          });
+          if (!tokenRes.ok) throw new ApiError(502, "GitHub token exchange failed");
+          const tokenData = (await tokenRes.json()) as { access_token?: string };
+          if (!tokenData.access_token) throw new ApiError(502, "GitHub access token missing");
+          const ghHeaders = {
+            authorization: `Bearer ${tokenData.access_token}`,
+            accept: "application/vnd.github+json",
+            "user-agent": "vm-interface",
+          };
+          const userRes = await fetch("https://api.github.com/user", { headers: ghHeaders });
+          if (!userRes.ok) throw new ApiError(502, "GitHub user lookup failed");
+          const ghUser = (await userRes.json()) as {
+            email?: string | null;
+            name?: string | null;
+            login?: string;
+          };
+          displayName = ghUser.name ?? ghUser.login ?? "";
+          email = ghUser.email ?? "";
+          if (!email) {
+            const emailsRes = await fetch("https://api.github.com/user/emails", {
+              headers: ghHeaders,
+            });
+            if (emailsRes.ok) {
+              const emails = (await emailsRes.json()) as {
+                email: string;
+                primary: boolean;
+                verified: boolean;
+              }[];
+              const match = emails.find((item) => item.primary && item.verified);
+              if (match) email = match.email;
+            }
+          }
+          if (!email) throw new ApiError(403, "Verified primary GitHub email required");
+        }
+        const sessionData = await oauthLoginOrRegister(email, displayName);
+        return new Response(null, {
+          status: 302,
+          headers: {
+            location: `${base}/?session=${encodeURIComponent(sessionData.token)}`,
+            "set-cookie":
+              "vm_oauth_state=; HttpOnly; SameSite=Lax; Path=/api/v1/auth/oauth; Max-Age=0",
+            "cache-control": "no-store",
+          },
+        });
+      }
+      if (m === "POST" && p.length === 2 && p[1] === "register") {
+        let input: unknown;
+        try {
+          input = JSON.parse(await boundedText(req, 4096));
+        } catch {
+          throw new ApiError(400, "Invalid JSON");
+        }
+        const parsed = registerSchema.safeParse(input);
+        if (!parsed.success)
+          return json({ error: "Invalid registration details", issues: parsed.error.issues }, 422);
+        return json(await registerUser(parsed.data), 201);
+      }
+      if (m === "POST" && p.length === 2 && p[1] === "login") {
+        let input: unknown;
+        try {
+          input = JSON.parse(await boundedText(req, 4096));
+        } catch {
+          throw new ApiError(400, "Invalid JSON");
+        }
+        const parsed = loginSchema.safeParse(input);
+        if (!parsed.success) return json({ error: "Invalid email or password" }, 422);
+        return json(await loginUser(parsed.data));
+      }
+      const session = await lookupSession(authorization);
+      if (!session) return json({ error: "Unauthorized" }, 401);
+      if (m === "POST" && p.length === 2 && p[1] === "logout") {
+        await revokeSession(session.sessionId);
+        return json({ loggedOut: true });
+      }
+      if (m === "GET" && p.length === 2 && p[1] === "me") {
+        const list = await listUserWorkspaces(session.userId);
+        return json({
+          user: { id: session.userId, email: session.email, displayName: session.displayName },
+          workspace: { id: session.workspaceId, slug: session.account, role: session.role },
+          workspaces: list,
+        });
+      }
+      throw new ApiError(404, "Not found");
+    }
+    const session = await lookupSession(authorization);
+    const identity = session ?? (await authenticate(authorization));
     if (!identity) return json({ error: "Unauthorized" }, 401);
     const account = identity.account;
     context.audit = auditContext(account, identity.kind === "account-key" ? "key" : "test", m, p);
     await rateLimit(account);
-    requirePermission(identity, m, p[0] === "keys");
+    requirePermission(
+      identity.kind === "session"
+        ? identity.permission === "manage" &&
+          (identity.role === "owner" || identity.role === "admin")
+          ? { account: identity.account, kind: "test-root", permission: "manage" }
+          : {
+              account: identity.account,
+              kind: "account-key",
+              permission: identity.permission,
+              keyId: identity.sessionId,
+            }
+        : identity,
+      m,
+      p[0] === "keys",
+    );
     if (p[0] === "keys") {
       if (m === "GET" && p.length === 1) return json(await listKeys(account));
       if (m === "POST" && p.length === 1) {

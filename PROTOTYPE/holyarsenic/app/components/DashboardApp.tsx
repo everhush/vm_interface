@@ -146,7 +146,15 @@ export function DashboardApp() {
   }, []);
 
   useEffect(() => {
-    const saved = loadSessionToken();
+    const params = new URLSearchParams(window.location.search);
+    const oauthSession = params.get("session");
+    if (oauthSession) {
+      saveSessionToken(oauthSession);
+      params.delete("session");
+      const clean = params.toString();
+      window.history.replaceState({}, "", window.location.pathname + (clean ? "?" + clean : ""));
+    }
+    const saved = oauthSession || loadSessionToken();
     if (!saved) {
       setBooting(false);
       return;
