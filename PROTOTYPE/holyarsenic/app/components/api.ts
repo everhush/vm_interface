@@ -347,6 +347,27 @@ export const vmApi = {
     }),
   listOperations: (token: string) => apiRequest<OperationRecord[]>(token, "/operations"),
   listAudit: (token: string) => apiRequest<AuditEvent[]>(token, "/audit"),
+  authRegister: (body: {
+    email: string;
+    password: string;
+    displayName: string;
+    workspaceName: string;
+  }) =>
+    apiRequest<{
+      token: string;
+      user: { id: string; email: string; displayName: string };
+      workspace: { id: string; slug: string; name: string; role: string };
+    }>("", "/auth/register", { method: "POST", body: JSON.stringify(body) }),
+  authLogin: (body: { email: string; password: string }) =>
+    apiRequest<{
+      token: string;
+      user: { id: string; email: string; displayName: string };
+      workspace: { id: string; slug: string; name: string; role: string };
+    }>("", "/auth/login", { method: "POST", body: JSON.stringify(body) }),
+  authLogout: (token: string) =>
+    apiRequest<{ loggedOut: boolean }>(token, "/auth/logout", { method: "POST" }),
+  authProviders: () =>
+    apiRequest<{ google: boolean; github: boolean }>("", "/auth/providers"),
 };
 
 export function extractVmPhase(vm: VmSummary | VmDetail): string {
